@@ -52,6 +52,9 @@ namespace Assets.Scripts.Objects.Game
         private Vector2 _iceAimDir;
         private bool _iceAiming;
 
+        // Move direction read last frame (-1/0/+1), to spot a NEW move request.
+        private int _lastMoveInputSign;
+
         // Right-handed anchor+offset (from the screen corner). Left-handed mirrors these.
         private static readonly Vector2 JoystickAnchor = new Vector2(0f, 0f);
         private static readonly Vector2 JoystickOffset = new Vector2(230f, 230f);
@@ -165,8 +168,14 @@ namespace Assets.Scripts.Objects.Game
             }
 #endif
 
-            if (Mathf.Abs(x) > deadZone)
-                _warrior.DirectMove(Mathf.Sign(x));
+            // A NEW move request (stick leaves neutral or reverses) interrupts the current
+            // action, e.g. an attack. A stick simply kept held does not.
+            int moveSign = Mathf.Abs(x) > deadZone ? (x > 0f ? 1 : -1) : 0;
+            bool newMoveRequest = moveSign != 0 && moveSign != _lastMoveInputSign;
+            _lastMoveInputSign = moveSign;
+
+            if (moveSign != 0)
+                _warrior.DirectMove(moveSign, newMoveRequest);
             else
                 _warrior.DirectStop();
 

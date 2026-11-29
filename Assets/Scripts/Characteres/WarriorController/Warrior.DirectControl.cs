@@ -41,12 +41,34 @@ namespace Assets.Scripts.Characteres.WarriorController
         }
 
         /// <summary>
+        /// Joystick / manette : une NOUVELLE action demandee interrompt l'attaque en cours
+        /// (Attack1 et Attack2/PowerCombo). Le lancer de Boule de glace (Attack3) reste a part :
+        /// la relique est deja consommee au debut du lancer, l'annuler la ferait perdre sans tir.
+        /// Le tactile (tap) n'appelle jamais ce chemin.
+        /// Renvoie true si une attaque a ete annulee.
+        /// </summary>
+        private bool TryInterruptAttackForNewDirectAction()
+        {
+            if (!IsAnyAttackPlaying())
+                return false;
+
+            if (HasAnyIceBallCastState())
+                return false;
+
+            ForceCancelCurrentAttack();
+            return true;
+        }
+
+        /// <summary>
         /// Drive continuous horizontal movement in the held direction.
         /// dirX: negative = left, positive = right. Magnitude is ignored (constant
         /// walk speed) — only the sign matters for this prototype.
+        /// isNewRequest: true on the frame the stick leaves neutral or reverses. That
+        /// fresh request cancels an attack in progress; a stick simply kept held does not,
+        /// so attacking while running still plays the whole attack.
         /// Mirrors the guard sequence used by the tap HandleInput move branch.
         /// </summary>
-        public void DirectMove(float dirX)
+        public void DirectMove(float dirX, bool isNewRequest = false)
         {
             if (IsHardActionLocked || _frozenByHivernox || !CanAttackWarrior)
             {
@@ -82,13 +104,22 @@ namespace Assets.Scripts.Characteres.WarriorController
                 || IsFallingGrazesEdge || CanDie)
                 return;
 
-            // No movement while an attack animation is playing (tap parity: an attack stops
-            // movement). The attack itself already called StopMoveTowardCoroutine; here we
-            // simply refuse to re-issue a walk until the attack clip finishes.
+            // Attack in progress: a NEW direction request (stick pushed from neutral or
+            // reversed) cancels it and the Warrior moves at once. A stick that was already
+            // held when the attack started does not cancel it: the walk resumes when the
+            // clip ends, as before.
+            bool interruptedAttack = false;
             if (IsAnyAttackPlaying())
             {
-                _directMoveSign = 0;
-                return;
+                if (isNewRequest && TryInterruptAttackForNewDirectAction())
+                {
+                    interruptedAttack = true;
+                }
+                else
+                {
+                    _directMoveSign = 0;
+                    return;
+                }
             }
 
             // Enemy-contact stop (tap parity): while body-blocked by an enemy, pushing
@@ -140,7 +171,10 @@ namespace Assets.Scripts.Characteres.WarriorController
             // deliberately DECOUPLED from the alignment gate above — otherwise the warrior
             // slides while stuck on the idle pose. CheckIfStopRunDisplay is bypassed in
             // direct mode (see Warrior.Update), so DirectMove/DirectStop own the anim.
-            if (activesMoveCoroutine != null && CountGroundPoints() >= 1 && !IsAnyAttackPlaying())
+            // After a cancel the Animator is still in the attack state until its next update
+            // (Attack2's state tag still reads "Attack"), so trust the cancel this frame.
+            if (activesMoveCoroutine != null && CountGroundPoints() >= 1
+                && (interruptedAttack || !IsAnyAttackPlaying()))
             {
                 // Sprint relic parity: tap starts an armed sprint when movement begins.
                 // Idempotent — only does work on the frame it actually starts (guarded by
@@ -237,6 +271,10 @@ namespace Assets.Scripts.Characteres.WarriorController
 
             if (supported && CountGroundPoints() == 0)
                 NoteJumpGrantedByMovingPlatformSupport("joystick");
+
+            // The jump is a new action: it cancels an attack in progress cleanly (sfx stopped,
+            // pending hit event dropped) instead of only overwriting the animator bools.
+            TryInterruptAttackForNewDirectAction();
 
             float dist = collider2 != null ? collider2.bounds.size.x * 2f : 1.5f;
             int sign = dirX > 0.001f ? 1 : (dirX < -0.001f ? -1 : (rightFacing ? 1 : -1));
