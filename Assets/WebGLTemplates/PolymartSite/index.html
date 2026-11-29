@@ -102,6 +102,25 @@
         background: #ff3d3d;
         transition: width 0.15s linear;
       }
+      /* Input icons: keyboard ↔ gamepad (+ touch on phones), crossfading in turn. */
+      #inputs {
+        position: relative;
+        width: 132px;
+        height: 86px;
+      }
+      #inputs svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        opacity: 0;
+        transform: scale(0.92);
+        transition: opacity 0.6s ease, transform 0.6s ease;
+      }
+      #inputs svg.on { opacity: 1; transform: scale(1); }
+      @media (prefers-reduced-motion: reduce) {
+        #inputs svg { transition: none; transform: none; }
+      }
       #loading-hint, #error {
         max-width: 80vw;
         text-align: center;
@@ -140,6 +159,53 @@
     </div>
     <div id="loading">
       <div>GALACTIC WARRIOR</div>
+      <div id="inputs" aria-hidden="true">
+        <!-- Touch (phones only): a landscape phone with a tap ripple. -->
+        <svg id="input-touch" viewBox="0 0 200 130">
+          <rect x="22" y="22" width="156" height="86" rx="14" fill="none" stroke="#fff" stroke-width="5"/>
+          <line x1="34" y1="52" x2="34" y2="78" stroke="#fff" stroke-width="4" stroke-linecap="round"/>
+          <circle cx="104" cy="65" r="9" fill="#fff"/>
+          <circle cx="104" cy="65" r="19" fill="none" stroke="#fff" stroke-width="3" opacity="0.6"/>
+          <circle cx="104" cy="65" r="30" fill="none" stroke="#fff" stroke-width="2.5" opacity="0.3"/>
+        </svg>
+        <!-- Keyboard. -->
+        <svg id="input-keyboard" viewBox="0 0 200 130" fill="#fff">
+          <rect x="8" y="25" width="184" height="80" rx="10" fill="none" stroke="#fff" stroke-width="5"/>
+          <g>
+            <rect x="20" y="38" width="14" height="14" rx="2.5"/><rect x="38.25" y="38" width="14" height="14" rx="2.5"/>
+            <rect x="56.5" y="38" width="14" height="14" rx="2.5"/><rect x="74.75" y="38" width="14" height="14" rx="2.5"/>
+            <rect x="93" y="38" width="14" height="14" rx="2.5"/><rect x="111.25" y="38" width="14" height="14" rx="2.5"/>
+            <rect x="129.5" y="38" width="14" height="14" rx="2.5"/><rect x="147.75" y="38" width="14" height="14" rx="2.5"/>
+            <rect x="166" y="38" width="14" height="14" rx="2.5"/>
+            <rect x="29.125" y="57" width="14" height="14" rx="2.5"/><rect x="47.375" y="57" width="14" height="14" rx="2.5"/>
+            <rect x="65.625" y="57" width="14" height="14" rx="2.5"/><rect x="83.875" y="57" width="14" height="14" rx="2.5"/>
+            <rect x="102.125" y="57" width="14" height="14" rx="2.5"/><rect x="120.375" y="57" width="14" height="14" rx="2.5"/>
+            <rect x="138.625" y="57" width="14" height="14" rx="2.5"/><rect x="156.875" y="57" width="14" height="14" rx="2.5"/>
+            <rect x="20" y="76" width="23" height="14" rx="2.5"/><rect x="47" y="76" width="106" height="14" rx="2.5"/>
+            <rect x="157" y="76" width="23" height="14" rx="2.5"/>
+          </g>
+        </svg>
+        <!-- Gamepad: the Polymart logo controller, in white (cross and buttons cut out). -->
+        <svg id="input-gamepad" viewBox="0 0 200 130">
+          <path fill="#fff" fill-rule="evenodd" d="
+            M 45 22 Q 100 36 155 22 C 175 18 186 32 190 54 L 197 102 C 200 120 186 128 174 122 L 140 98
+            C 125 88 75 88 60 98 L 26 122 C 14 128 0 120 3 102 L 10 54 C 14 32 25 18 45 22 Z
+            M 48 45 h 14 v 13 h 13 v 14 h -13 v 13 h -14 v -13 h -13 v -14 h 13 Z
+            M 138.5 50 a 6.5 6.5 0 1 0 13 0 a 6.5 6.5 0 1 0 -13 0 Z
+            M 125.5 65 a 6.5 6.5 0 1 0 13 0 a 6.5 6.5 0 1 0 -13 0 Z
+            M 151.5 65 a 6.5 6.5 0 1 0 13 0 a 6.5 6.5 0 1 0 -13 0 Z
+            M 138.5 80 a 6.5 6.5 0 1 0 13 0 a 6.5 6.5 0 1 0 -13 0 Z"/>
+          <!-- Facets of the logo, as faint grooves. -->
+          <path d="M 80 28 L 100 62 L 120 28 M 100 62 L 72 91 M 100 62 L 128 91" fill="none" stroke="#05030d" stroke-width="2" stroke-linejoin="round" opacity="0.35"/>
+          <!-- The logo's pixel squares, top right. -->
+          <g fill="#fff">
+            <rect x="163" y="5" width="8" height="8" transform="rotate(45 167 9)"/>
+            <rect x="178" y="0" width="6" height="6" transform="rotate(45 181 3)"/>
+            <rect x="186" y="12" width="5" height="5" transform="rotate(45 188.5 14.5)" opacity="0.7"/>
+            <rect x="152" y="2" width="4" height="4" transform="rotate(45 154 4)" opacity="0.6"/>
+          </g>
+        </svg>
+      </div>
       <div id="loading-track"><div id="loading-fill"></div></div>
       <div id="loading-hint">Touch, keyboard or gamepad</div>
       <div id="error">Something went wrong while loading the game. Please try again later.</div>
@@ -169,6 +235,24 @@
         var canvas = document.getElementById('unity-canvas');
         var loading = document.getElementById('loading');
         var fill = document.getElementById('loading-fill');
+
+        // ── Input icons: crossfade in turn while the game loads ────────────────────
+        // Phones: touch → keyboard → gamepad. Computers: keyboard ↔ gamepad.
+        var inputsBox = document.getElementById('inputs');
+        var isTouch = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+        if (!isTouch) inputsBox.removeChild(document.getElementById('input-touch'));
+        var inputIcons = inputsBox.querySelectorAll('svg');
+        var inputIndex = 0;
+        inputIcons[0].classList.add('on');
+        var inputTimer = setInterval(function () {
+          inputIcons[inputIndex].classList.remove('on');
+          inputIndex = (inputIndex + 1) % inputIcons.length;
+          inputIcons[inputIndex].classList.add('on');
+        }, 1600);
+        function stopInputIcons() {
+          clearInterval(inputTimer);
+          inputsBox.style.display = 'none';
+        }
 
         function layoutCanvas() {
           var vw = stage.clientWidth;
@@ -260,6 +344,7 @@
 
         function showError(err) {
           console.error(err);
+          stopInputIcons();
           document.getElementById('loading-track').style.display = 'none';
           document.getElementById('loading-hint').style.display = 'none';
           var errorBox = document.getElementById('error');
@@ -310,6 +395,7 @@
             }).then(function (instance) {
               window.gwUnityInstance = instance; // diagnostics: instance.GetMetricsInfo()
               loading.style.display = 'none';
+              stopInputIcons();
               canvas.focus();
               if (window.PolymartStats) window.PolymartStats.demoStarted();
             }).catch(showError);
