@@ -6,17 +6,26 @@ using UnityEngine.UI;
 namespace Assets.Scripts.Objects.Game
 {
     /// <summary>
-    /// Gamepad shortcuts for the relic buttons, same layout as the DevXbox build:
+    /// Gamepad and keyboard shortcuts for the relic buttons.
+    ///
+    /// Gamepad, same layout as the DevXbox build:
     ///   D-pad ↓ Shield   ← Sprint   → Key (contextual)
-    /// Health and Memory are not mapped: they trigger on their own, the player never uses them.
     ///   LB Power Combo (arm, the next attack triggers it)   RB Ice-Ball (arm, aim with the stick, Y fires)
-    /// Pressing LB/RB again cancels the armed relic (RelicUIController handles it).
+    ///
+    /// Keyboard (desktop browser without a controller, where the mouse drives the Warrior in Tap
+    /// mode: the left hand stays on the keyboard for the relics, the right hand on the mouse):
+    ///   S Shield   D Sprint   E Key   C Power Combo   F Ice-Ball
+    /// These letters sit at the same place on QWERTY and AZERTY (no A/Q/Z/W/M).
+    ///
+    /// Health and Memory are not mapped: they trigger on their own, the player never uses them.
+    /// Pressing the Power Combo / Ice-Ball shortcut again cancels the armed relic
+    /// (RelicUIController handles it).
     ///
     /// Each press goes through the exact flow of a click (RelicUIController.ActivateRelicById, or the
     /// slot's own button for a standalone slot like the Key), so touch and mouse keep working
-    /// in parallel. Relics are found by id at runtime: no Inspector
-    /// wiring, the component installs itself. While a controller is connected, a small badge on
-    /// each relic button shows which button uses it.
+    /// in parallel. Relics are found by id at runtime: no Inspector wiring, the component installs
+    /// itself. A small badge on each relic button shows the button or key that uses it: pad
+    /// glyphs while a controller is connected, key letters in keyboard mode.
     ///
     /// Web build only (GamepadSupport.Enabled); inert on the Android build.
     /// </summary>
@@ -24,7 +33,10 @@ namespace Assets.Scripts.Objects.Game
     {
         private enum Glyph { Up, Down, Left, Right, LB, RB }
 
-        private static readonly (string relicId, Glyph glyph)[] Mapping =
+        // What the badges currently show.
+        private enum BadgeMode { None, Pad, Keys }
+
+        private static readonly (string relicId, Glyph glyph)[] PadMapping =
         {
             ("relic_shield", Glyph.Down),
             ("relic_sprint", Glyph.Left),
@@ -33,10 +45,26 @@ namespace Assets.Scripts.Objects.Game
             ("relic_IceBall", Glyph.RB),
         };
 
+        private static readonly (string relicId, KeyCode key, string label)[] KeyMapping =
+        {
+            ("relic_shield", KeyCode.S, "S"),
+            ("relic_sprint", KeyCode.D, "D"),
+            ("relic_key", KeyCode.E, "E"),
+            ("relic_power_combo", KeyCode.C, "C"),
+            ("relic_IceBall", KeyCode.F, "F"),
+        };
+
         private RelicUIController _controller;
-        private readonly GameObject[] _badges = new GameObject[Mapping.Length];
-        private bool _badgesShown;
+        private readonly GameObject[] _padBadges = new GameObject[PadMapping.Length];
+        private readonly GameObject[] _keyBadges = new GameObject[KeyMapping.Length];
+        private BadgeMode _badgeMode;
         private float _nextSearch;
+
+        /// <summary>
+        /// Keyboard mode: desktop browser with no controller connected. Phones and tablets use
+        /// touch, and a connected controller takes over the relics with its own buttons.
+        /// </summary>
+        private static bool KeyboardMode => !Application.isMobilePlatform && !GamepadSupport.Connected;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
@@ -60,21 +88,20 @@ namespace Assets.Scripts.Objects.Game
                 _nextSearch = Time.unscaledTime + 1f;
 
                 _controller = FindFirstObjectByType<RelicUIController>();
-                _badgesShown = false;
-                for (int i = 0; i < _badges.Length; i++)
-                    _badges[i] = null;
+                _badgeMode = BadgeMode.None;
+                for (int i = 0; i < _padBadges.Length; i++)
+                    _padBadges[i] = null;
+                for (int i = 0; i < _keyBadges.Length; i++)
+                    _keyBadges[i] = null;
                 if (_controller == null)
                     return;
             }
 
-            bool connected = GamepadSupport.Connected;
-            if (connected != _badgesShown)
-                ShowBadges(connected);
-
-#if ENABLE_INPUT_SYSTEM
-            var pad = GamepadSupport.Pad;
-            if (pad == null)
-                return;
+            BadgeMode wanted = GamepadSupport.Connected ? BadgeMode.Pad
+                             : KeyboardMode ? BadgeMode.Keys
+                             : BadgeMode.None;
+            if (wanted != _badgeMode)
+                ShowBadges(wanted);
 
             // Never consume relics while paused, frozen (demo end, tutorial gate) or input-locked.
             if (PauseButtonUI.IsPaused || Time.timeScale <= 0f)
@@ -82,7 +109,22 @@ namespace Assets.Scripts.Objects.Game
             if (InputMgr.Instance != null && InputMgr.Instance.InputLocked)
                 return;
 
-            // Edge-triggered so a held button fires once. Unknown ids are a safe no-op.
+            // Edge-triggered so a held key or button fires once. Unknown ids are a safe no-op.
+            if (KeyboardMode)
+            {
+                foreach (var (relicId, key, _) in KeyMapping)
+                {
+                    if (Input.GetKeyDown(key))
+                        Activate(relicId);
+                }
+                return;
+            }
+
+#if ENABLE_INPUT_SYSTEM
+            var pad = GamepadSupport.Pad;
+            if (pad == null)
+                return;
+
             if (pad.dpad.down.wasPressedThisFrame) Activate("relic_shield");
             if (pad.dpad.left.wasPressedThisFrame) Activate("relic_sprint");
             if (pad.dpad.right.wasPressedThisFrame) Activate("relic_key");
@@ -93,7 +135,7 @@ namespace Assets.Scripts.Objects.Game
 
         // Relics listed in RelicUIController go through its click flow. The others (in the demo
         // HUD: the Key) are standalone RelicUIButton slots that handle their own click,
-        // so the pad presses their button — the exact path of a tap. A non-interactable button
+        // so the shortcut presses their button — the exact path of a tap. A non-interactable button
         // (e.g. the Key outside a lock's window) ignores it, like a real click would.
         private void Activate(string relicId)
         {
@@ -123,27 +165,43 @@ namespace Assets.Scripts.Objects.Game
 
         // ── Button badges (discoverability, purely visual) ───────────────────────────
 
-        private void ShowBadges(bool show)
+        private void ShowBadges(BadgeMode mode)
         {
-            _badgesShown = show;
+            _badgeMode = mode;
 
-            for (int i = 0; i < Mapping.Length; i++)
+            for (int i = 0; i < PadMapping.Length; i++)
             {
-                if (_badges[i] == null && show)
+                bool show = mode == BadgeMode.Pad;
+                if (_padBadges[i] == null && show)
                 {
-                    Button button = ResolveButton(Mapping[i].relicId);
+                    Button button = ResolveButton(PadMapping[i].relicId);
                     if (button != null)
-                        _badges[i] = BuildBadge(button.transform as RectTransform, Mapping[i].glyph);
+                        _padBadges[i] = BuildPadBadge(button.transform as RectTransform, PadMapping[i].glyph);
                 }
 
-                if (_badges[i] != null)
-                    _badges[i].SetActive(show);
+                if (_padBadges[i] != null)
+                    _padBadges[i].SetActive(show);
+            }
+
+            for (int i = 0; i < KeyMapping.Length; i++)
+            {
+                bool show = mode == BadgeMode.Keys;
+                if (_keyBadges[i] == null && show)
+                {
+                    Button button = ResolveButton(KeyMapping[i].relicId);
+                    if (button != null)
+                        _keyBadges[i] = BuildKeyBadge(button.transform as RectTransform, KeyMapping[i].label);
+                }
+
+                if (_keyBadges[i] != null)
+                    _keyBadges[i].SetActive(show);
             }
         }
 
-        private static GameObject BuildBadge(RectTransform parent, Glyph glyph)
+        // Empty badge in the top-right corner of the relic button.
+        private static RectTransform BuildBadgeBase(RectTransform parent, string name, Sprite sprite, Color color)
         {
-            var badge = new GameObject("PadGlyph", typeof(RectTransform), typeof(Image));
+            var badge = new GameObject(name, typeof(RectTransform), typeof(Image));
             var rt = badge.GetComponent<RectTransform>();
             rt.SetParent(parent, false);
             rt.anchorMin = rt.anchorMax = new Vector2(1f, 1f); // top-right corner of the relic button
@@ -152,26 +210,58 @@ namespace Assets.Scripts.Objects.Game
             rt.sizeDelta = new Vector2(34f, 34f);
 
             var bg = badge.GetComponent<Image>();
-            bg.sprite = RuntimeSprites.Circle();
-            bg.color = new Color(0f, 0f, 0f, 0.8f);
+            bg.sprite = sprite;
+            bg.color = color;
             bg.raycastTarget = false; // never steals taps/clicks from the relic button
+            return rt;
+        }
+
+        private static void AddLabel(RectTransform parent, string text)
+        {
+            var label = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            var lrt = label.GetComponent<RectTransform>();
+            lrt.SetParent(parent, false);
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = lrt.offsetMax = Vector2.zero;
+
+            var tmp = label.GetComponent<TextMeshProUGUI>();
+            tmp.text = text;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.fontSize = 15f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.color = Color.white;
+            tmp.raycastTarget = false;
+        }
+
+        // A keyboard key: square keycap, white border around a dark face, the letter in white.
+        private static GameObject BuildKeyBadge(RectTransform parent, string letter)
+        {
+            RectTransform rt = BuildBadgeBase(parent, "KeyGlyph", RuntimeSprites.Solid(), Color.white);
+
+            var face = new GameObject("Face", typeof(RectTransform), typeof(Image));
+            var frt = face.GetComponent<RectTransform>();
+            frt.SetParent(rt, false);
+            frt.anchorMin = Vector2.zero;
+            frt.anchorMax = Vector2.one;
+            frt.offsetMin = new Vector2(2f, 2f);
+            frt.offsetMax = new Vector2(-2f, -2f);
+            var faceImg = face.GetComponent<Image>();
+            faceImg.sprite = RuntimeSprites.Solid();
+            faceImg.color = new Color(0.08f, 0.08f, 0.08f, 1f);
+            faceImg.raycastTarget = false;
+
+            AddLabel(rt, letter);
+            return rt.gameObject;
+        }
+
+        private static GameObject BuildPadBadge(RectTransform parent, Glyph glyph)
+        {
+            RectTransform rt = BuildBadgeBase(parent, "PadGlyph", RuntimeSprites.Circle(), new Color(0f, 0f, 0f, 0.8f));
 
             if (glyph == Glyph.LB || glyph == Glyph.RB)
             {
-                var label = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
-                var lrt = label.GetComponent<RectTransform>();
-                lrt.SetParent(rt, false);
-                lrt.anchorMin = Vector2.zero;
-                lrt.anchorMax = Vector2.one;
-                lrt.offsetMin = lrt.offsetMax = Vector2.zero;
-
-                var tmp = label.GetComponent<TextMeshProUGUI>();
-                tmp.text = glyph == Glyph.LB ? "LB" : "RB";
-                tmp.alignment = TextAlignmentOptions.Center;
-                tmp.fontSize = 15f;
-                tmp.fontStyle = FontStyles.Bold;
-                tmp.color = Color.white;
-                tmp.raycastTarget = false;
+                AddLabel(rt, glyph == Glyph.LB ? "LB" : "RB");
             }
             else
             {
@@ -194,7 +284,7 @@ namespace Assets.Scripts.Objects.Game
                 AddBar(rt, "Pressed", size, dir * offset, Color.white);
             }
 
-            return badge;
+            return rt.gameObject;
         }
 
         private static void AddBar(RectTransform parent, string name, Vector2 size, Vector2 position, Color color)
