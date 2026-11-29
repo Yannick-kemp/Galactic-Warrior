@@ -14,7 +14,7 @@ namespace Assets.Scripts.Objects.Game
     ///
     /// Keyboard (desktop browser without a controller, where the mouse drives the Warrior in Tap
     /// mode: the left hand stays on the keyboard for the relics, the right hand on the mouse):
-    ///   S Shield   D Sprint   E Key   C Power Combo   F Ice-Ball
+    ///   S Shield   D Sprint   E Key   C Power Combo   F Ice-Ball   (X attacks: ButtonClickHandler)
     /// These letters sit at the same place on QWERTY and AZERTY (no A/Q/Z/W/M).
     ///
     /// Health and Memory are not mapped: they trigger on their own, the player never uses them.
@@ -64,7 +64,7 @@ namespace Assets.Scripts.Objects.Game
         /// Keyboard mode: desktop browser with no controller connected. Phones and tablets use
         /// touch, and a connected controller takes over the relics with its own buttons.
         /// </summary>
-        private static bool KeyboardMode => !Application.isMobilePlatform && !GamepadSupport.Connected;
+        public static bool KeyboardMode => GamepadSupport.Enabled && !Application.isMobilePlatform && !GamepadSupport.Connected;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         private static void Install()
@@ -216,7 +216,7 @@ namespace Assets.Scripts.Objects.Game
             return rt;
         }
 
-        private static void AddLabel(RectTransform parent, string text)
+        private static void AddLabel(RectTransform parent, string text, float fontSize = 15f)
         {
             var label = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
             var lrt = label.GetComponent<RectTransform>();
@@ -228,7 +228,7 @@ namespace Assets.Scripts.Objects.Game
             var tmp = label.GetComponent<TextMeshProUGUI>();
             tmp.text = text;
             tmp.alignment = TextAlignmentOptions.Center;
-            tmp.fontSize = 15f;
+            tmp.fontSize = fontSize;
             tmp.fontStyle = FontStyles.Bold;
             tmp.color = Color.white;
             tmp.raycastTarget = false;
@@ -238,7 +238,35 @@ namespace Assets.Scripts.Objects.Game
         private static GameObject BuildKeyBadge(RectTransform parent, string letter)
         {
             RectTransform rt = BuildBadgeBase(parent, "KeyGlyph", RuntimeSprites.Solid(), Color.white);
+            FillKeycap(rt, letter, 15f);
+            return rt.gameObject;
+        }
 
+        /// <summary>
+        /// The same keycap as the relic badges, centred on <paramref name="parent"/> (used by the
+        /// attack button). Purely visual: it never takes a click.
+        /// </summary>
+        public static GameObject BuildCenteredKeycap(RectTransform parent, string letter, float size, float fontSize)
+        {
+            var badge = new GameObject("KeyGlyph", typeof(RectTransform), typeof(Image));
+            var rt = badge.GetComponent<RectTransform>();
+            rt.SetParent(parent, false);
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = Vector2.zero;
+            rt.sizeDelta = new Vector2(size, size);
+
+            var bg = badge.GetComponent<Image>();
+            bg.sprite = RuntimeSprites.Solid();
+            bg.color = Color.white;
+            bg.raycastTarget = false;
+
+            FillKeycap(rt, letter, fontSize);
+            return badge;
+        }
+
+        // Dark face inside the white border, and the letter on top.
+        private static void FillKeycap(RectTransform rt, string letter, float fontSize)
+        {
             var face = new GameObject("Face", typeof(RectTransform), typeof(Image));
             var frt = face.GetComponent<RectTransform>();
             frt.SetParent(rt, false);
@@ -251,8 +279,7 @@ namespace Assets.Scripts.Objects.Game
             faceImg.color = new Color(0.08f, 0.08f, 0.08f, 1f);
             faceImg.raycastTarget = false;
 
-            AddLabel(rt, letter);
-            return rt.gameObject;
+            AddLabel(rt, letter, fontSize);
         }
 
         private static GameObject BuildPadBadge(RectTransform parent, Glyph glyph)

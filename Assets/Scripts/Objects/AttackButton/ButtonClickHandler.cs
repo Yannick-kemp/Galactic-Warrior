@@ -1,4 +1,5 @@
 using Assets.Scripts.Characteres.WarriorController;
+using Assets.Scripts.Objects.Game;
 using System.Collections;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -43,6 +44,19 @@ public class ButtonClickHandler : MonoBehaviour,
     [Header("Refs")]
     [SerializeField] private Warrior warrior;
 
+    // Keyboard shortcut (desktop browser with no controller, see RelicGamepadInput.KeyboardMode):
+    // the mouse drives the Warrior, so the left hand attacks from the keyboard. X sits at the same
+    // place on QWERTY and AZERTY, next to the relic keys (C arms the Power Combo, X then lands it),
+    // and matches the X attack button of the gamepad. The key letter is drawn in the middle of
+    // the button so the player sees both ways to attack.
+    private const KeyCode AttackKey = KeyCode.X;
+    private const string AttackKeyLabel = "X";
+    private const float KeycapSize = 30f;      // button local units (the button is scaled 1.75)
+    private const float KeycapFontSize = 17f;
+
+    private GameObject _keycap;
+    private bool _keyHeld;
+
     private Coroutine _holdRoutine;
     private bool _pressed;
 
@@ -84,6 +98,68 @@ public class ButtonClickHandler : MonoBehaviour,
     {
         if (!followWarrior && buttonRectTransform != null)
             buttonRectTransform.anchoredPosition = anchoredPos;
+    }
+
+    private void Update()
+    {
+        bool keyboard = RelicGamepadInput.KeyboardMode;
+        ShowKeycap(keyboard);
+
+        // Release first, so a key let go during a pause never leaves a hold-repeat running.
+        if (_keyHeld && (!keyboard || !Input.GetKey(AttackKey)))
+            ReleaseKey();
+
+        if (!keyboard)
+            return;
+
+        // Never attack while paused, frozen (demo end, tutorial gate) or input-locked.
+        if (PauseButtonUI.IsPaused || Time.timeScale <= 0f)
+            return;
+        if (InputMgr.Instance != null && InputMgr.Instance.InputLocked)
+            return;
+
+        if (!_keyHeld && Input.GetKeyDown(AttackKey))
+            PressKey();
+    }
+
+    // Same flow as a pointer press on the button (tutorial event, attack, optional hold-repeat),
+    // minus the world-input block: there is no click to swallow, and the mouse must stay free
+    // to move the Warrior while the key attacks.
+    private void PressKey()
+    {
+        _keyHeld = true;
+        _pressed = true;
+
+        OnAttackButtonPressed?.Invoke();
+        AttackOnce();
+
+        if (repeatWhileHeld && _holdRoutine == null)
+            _holdRoutine = StartCoroutine(HoldAttackRoutine());
+    }
+
+    private void ReleaseKey()
+    {
+        _keyHeld = false;
+        _pressed = false;
+
+        if (_holdRoutine != null)
+        {
+            StopCoroutine(_holdRoutine);
+            _holdRoutine = null;
+        }
+    }
+
+    private void ShowKeycap(bool show)
+    {
+        if (_keycap == null)
+        {
+            if (!show || buttonRectTransform == null)
+                return;
+            _keycap = RelicGamepadInput.BuildCenteredKeycap(buttonRectTransform, AttackKeyLabel, KeycapSize, KeycapFontSize);
+        }
+
+        if (_keycap.activeSelf != show)
+            _keycap.SetActive(show);
     }
 
     private void LateUpdate()
@@ -193,6 +269,7 @@ public class ButtonClickHandler : MonoBehaviour,
             _holdRoutine = null;
         }
         _pressed = false;
+        _keyHeld = false;
     }
 
     private void ReleasePress(PointerEventData eventData)
